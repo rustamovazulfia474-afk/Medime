@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>WARNS — Метеорологические предупреждения</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+<style>
+:root{
+  --purple:#8B5CF6;
+  --violet:#6C4BD6;
+  --blue:#3B82F6;
+  --deep:#0d0720;
+  --panel:#1a0f36;
+  --safe-b:env(safe-area-inset-bottom,0px);
+  --safe-t:env(safe-area-inset-top,0px);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  background:var(--deep);color:#eae6ff;
+}
+
+#map{position:fixed;inset:0;z-index:0;background:#0d0720}
+#vignette{
+  position:fixed;inset:0;z-index:400;pointer-events:none;
+  background:radial-gradient(circle at 50% 35%,transparent 38%,rgba(13,7,32,.55) 100%);
+}
+.leaflet-container{background:#0d0720}
+
+#watermark{
+  position:fixed;inset:0;z-index:500;
+  pointer-events:none;user-select:none;
+  opacity:.14;
+  background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='150'%3E%3Ctext x='110' y='75' font-family='Segoe UI,Arial,sans-serif' font-size='22' font-weight='700' fill='%23ffffff' text-anchor='middle' transform='rotate(-24 110 75)'%3Et.me/mafsquad%3C/text%3E%3C/svg%3E");
+  background-repeat:repeat;
+  background-position:0 0;
+}
+
+#brand{
+  position:fixed;top:calc(16px + var(--safe-t));left:16px;z-index:900;
+  display:flex;align-items:center;gap:10px;
+  padding:9px 16px 9px 11px;border-radius:16px;
+  background:linear-gradient(135deg,rgba(139,92,246,.22),rgba(59,130,246,.18));
+  border:1px solid rgba(139,92,246,.45);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 8px 30px rgba(0,0,0,.45);
+}
+#brand .mark{
+  width:30px;height:30px;border-radius:10px;flex:none;
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  display:grid;place-items:center;font-size:15px;
+  box-shadow:0 0 18px rgba(139,92,246,.7);
+}
+#brand .name{font-size:17px;font-weight:800;letter-spacing:2.5px;
+  background:linear-gradient(90deg,#c4b5fd,#93c5fd);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+#brand .sub{font-size:9.5px;letter-spacing:.9px;color:#a99fd0;margin-top:1px;text-transform:uppercase}
+
+#menuBtn{
+  position:fixed;left:50%;
+  bottom:calc(20px + var(--safe-b));
+  transform:translateX(-50%);
+  width:64px;height:64px;border-radius:50%;border:none;cursor:pointer;
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  box-shadow:0 10px 34px rgba(109,76,214,.75),0 0 0 1px rgba(255,255,255,.18) inset;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:1400;transition:transform .25s;
+}
+#menuBtn:active{transform:translateX(-50%) scale(.93)}
+#menuBtn .bar{
+  display:block;width:24px;height:2.6px;border-radius:3px;background:#fff;
+  margin:2.6px 0;transition:transform .28s,opacity .2s;
+}
+#menuBtn.x .bar:nth-child(1){transform:translateY(7.8px) rotate(45deg)}
+#menuBtn.x .bar:nth-child(2){opacity:0}
+#menuBtn.x .bar:nth-child(3){transform:translateY(-7.8px) rotate(-45deg)}
+
+#overlay{
+  position:fixed;inset:0;z-index:1100;background:rgba(6,2,18,.45);
+  opacity:0;pointer-events:none;transition:opacity .3s;
+}
+#overlay.show{opacity:1;pointer-events:auto}
+
+#panel{
+  position:fixed;left:0;right:0;bottom:0;z-index:1200;
+  height:80vh;max-height:680px;
+  background:linear-gradient(180deg,#241348 0%,#150a2b 55%,#0f0620 100%);
+  border-radius:26px 26px 0 0;
+  border-top:1px solid rgba(139,92,246,.55);
+  box-shadow:0 -24px 70px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.04) inset;
+  transform:translateY(calc(100% + 40px));
+  transition:transform .38s cubic-bezier(.32,.72,.28,1);
+  display:flex;flex-direction:column;
+  padding-bottom:var(--safe-b);
+}
+#panel.open{transform:translateY(0)}
+#panel::before{
+  content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);
+  width:44px;height:4px;border-radius:0 0 4px 4px;
+  background:linear-gradient(90deg,var(--purple),var(--blue));
+}
+.panel-scroll{
+  flex:1;overflow-y:auto;overflow-x:hidden;
+  padding:22px 16px calc(120px + var(--safe-b));
+  -webkit-overflow-scrolling:touch;
+}
+.panel-scroll::-webkit-scrollbar{width:0}
+
+.month-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.month-nav button{
+  width:36px;height:36px;border-radius:11px;cursor:pointer;
+  background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.34);
+  color:#c9b8ff;font-size:19px;line-height:1;
+  display:grid;place-items:center;transition:.2s;
+}
+.month-nav button:active{background:rgba(139,92,246,.32)}
+#monthLabel{font-size:15px;font-weight:700;letter-spacing:.3px;color:#e9e3ff;flex:1;text-align:center}
+#todayBtn{
+  font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#a5b4fc;
+  background:rgba(59,130,246,.14);border:1px solid rgba(59,130,246,.4);
+  padding:7px 10px;border-radius:10px;cursor:pointer;text-transform:uppercase;
+}
+#todayBtn:active{background:rgba(59,130,246,.3)}
+
+.weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:7px}
+.weekdays span{
+  text-align:center;font-size:10px;font-weight:700;letter-spacing:.5px;
+  color:#8b7fb8;text-transform:uppercase;padding:3px 0;
+}
+.weekdays span:nth-child(6),.weekdays span:nth-child(7){color:#a78bfa}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal-cell{
+  position:relative;aspect-ratio:1/1;border-radius:12px;
+  display:grid;place-items:center;cursor:pointer;
+  font-size:13.5px;font-weight:600;color:#ddd5ff;
+  border:1.5px solid transparent;
+  transition:transform .15s,box-shadow .2s,opacity .2s;
+  user-select:none;
+  background:rgba(139,92,246,.06);
+}
+.cal-cell:active{transform:scale(.92)}
+.cal-cell.out{opacity:.25}
+.cal-cell .num{position:relative;z-index:2}
+
+.cal-cell.past.disabled{
+  opacity:.28;
+  cursor:not-allowed;
+  background:rgba(255,255,255,.025);
+  border-color:transparent !important;
+  color:#6b6192;
+}
+.cal-cell.past.disabled::after{display:none}
+
+.cal-cell.past:not(.disabled){
+  background:rgba(139,92,246,.08);
+  border-color:rgba(139,92,246,.18);
+  color:#a99fd0;
+}
+
+.cal-cell.today .num{color:#fff}
+.cal-cell.today::after{
+  content:'';position:absolute;bottom:5px;left:50%;transform:translateX(-50%);
+  width:4px;height:4px;border-radius:50%;background:#93c5fd;
+  box-shadow:0 0 8px #60a5fa;
+}
+
+.cal-cell.has-warn:not(.sel){
+  background:rgba(239,68,68,.16) !important;
+  border-color:rgba(239,68,68,.42) !important;
+  color:#fecaca;
+}
+.cal-cell.has-warn:not(.sel)::after{
+  content:'';position:absolute;top:4px;right:4px;
+  width:5px;height:5px;border-radius:50%;
+  background:#ef4444;box-shadow:0 0 7px #ef4444;
+}
+
+.cal-cell.sel{
+  border-color:#c4b5fd !important;
+  box-shadow:0 0 0 2px rgba(167,139,250,.35),0 0 18px rgba(139,92,246,.55);
+  transform:scale(1.04);z-index:3;
+}
+.cal-cell.sel .num{color:#fff;font-weight:800}
+
+#archiveBtn{
+  width:100%;margin-top:14px;
+  padding:11px 14px;border-radius:13px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;
+  color:#c4b5fd;
+  background:rgba(139,92,246,.1);
+  border:1.5px solid rgba(139,92,246,.32);
+  transition:.2s;
+}
+#archiveBtn:active{background:rgba(139,92,246,.22)}
+#archiveBtn.active{
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  color:#fff;border-color:transparent;
+  box-shadow:0 6px 20px rgba(109,76,214,.55);
+}
+#archiveBtn .ico{font-size:14px}
+
+.warn-panel{
+  margin-top:16px;padding:14px 14px 8px;border-radius:18px;
+  background:linear-gradient(160deg,rgba(139,92,246,.1),rgba(59,130,246,.06));
+  border:1px solid rgba(139,92,246,.24);
+}
+.warn-panel-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  margin-bottom:12px;
+}
+.warn-panel-head .lbl{font-size:10.5px;font-weight:700;letter-spacing:1px;
+  color:#9a8fc4;text-transform:uppercase}
+.warn-panel-head .dt{font-size:12px;font-weight:700;color:#e9e3ff;text-align:right}
+.warn-item{
+  display:flex;align-items:center;gap:10px;padding:9px 4px;
+  border-radius:10px;cursor:pointer;transition:.15s;
+}
+.warn-item+.warn-item{border-top:1px solid rgba(139,92,246,.12)}
+.warn-item:active{background:rgba(139,92,246,.12)}
+
+.warn-ico{
+  width:30px;height:30px;border-radius:9px;flex:none;
+  display:grid;place-items:center;
+  background:rgba(148,163,184,.1);
+  border:1px solid rgba(148,163,184,.25);
+  color:#94a3b8;
+}
+.warn-ico svg{width:17px;height:17px;display:block}
+.warn-ico.multi{
+  width:auto;min-width:30px;height:30px;padding:0 6px;
+  display:flex;flex-direction:row;align-items:center;justify-content:center;
+  gap:2px;
+}
+.warn-ico.multi svg{width:12px;height:12px}
+
+.warn-info{flex:1;min-width:0}
+.warn-info b{display:block;font-size:13px;font-weight:600;color:#e9e3ff}
+.warn-info small{display:block;font-size:10.5px;color:#9a8fc4;margin-top:2px;letter-spacing:.3px}
+.empty{
+  text-align:center;padding:18px 8px 22px;
+  font-size:12px;color:#7d72a8;font-style:italic;
+}
+
+#addWarnBtn{
+  width:100%;margin-top:16px;
+  padding:14px;border-radius:14px;cursor:pointer;border:none;
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  font-size:13px;font-weight:800;letter-spacing:.7px;color:#fff;
+  background:linear-gradient(135deg,#f97316,#ef4444);
+  box-shadow:0 8px 24px rgba(239,68,68,.45);
+  transition:transform .15s;
+  text-transform:uppercase;
+}
+#addWarnBtn:active{transform:scale(.97)}
+#addWarnBtn .plus{font-size:18px;font-weight:400;line-height:1}
+
+.multi-toggle{
+  display:flex;align-items:center;gap:11px;
+  margin-top:12px;padding:12px 14px;border-radius:13px;
+  background:rgba(139,92,246,.08);
+  border:1.5px solid rgba(139,92,246,.24);
+  cursor:pointer;transition:.2s;
+  user-select:none;
+}
+.multi-toggle:hover{border-color:rgba(139,92,246,.4)}
+.multi-toggle input{display:none}
+.switch{
+  width:38px;height:22px;border-radius:99px;
+  background:rgba(139,92,246,.2);
+  position:relative;flex:none;transition:.25s;
+}
+.switch::after{
+  content:'';position:absolute;
+  top:3px;left:3px;width:16px;height:16px;
+  border-radius:50%;background:#a78bfa;
+  transition:.25s;
+}
+.multi-toggle input:checked ~ .switch{
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  box-shadow:0 0 14px rgba(139,92,246,.5);
+}
+.multi-toggle input:checked ~ .switch::after{
+  left:19px;background:#fff;
+  box-shadow:0 0 8px rgba(255,255,255,.55);
+}
+.switch-label{
+  font-size:12.5px;font-weight:600;color:#c4b5fd;
+  letter-spacing:.2px;flex:1;line-height:1.3;
+}
+.multi-toggle input:checked ~ .switch-label{color:#e9e3ff}
+
+#hint{
+  position:fixed;top:calc(88px + var(--safe-t));left:50%;
+  transform:translateX(-50%) translateY(-16px);
+  max-width:calc(100vw - 32px);
+  padding:10px 12px 10px 20px;border-radius:14px;
+  background:linear-gradient(135deg,rgba(139,92,246,.97),rgba(59,130,246,.97));
+  color:#fff;font-size:12.5px;font-weight:600;line-height:1.4;
+  z-index:1600;opacity:0;pointer-events:none;
+  transition:opacity .3s,transform .3s;
+  box-shadow:0 10px 34px rgba(109,76,214,.65);
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  flex-wrap:wrap;
+}
+#hint.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#hint .hint-text{text-align:center}
+#hint .hint-done{
+  padding:7px 14px;border-radius:9px;border:none;cursor:pointer;
+  background:rgba(255,255,255,.24);color:#fff;
+  font-size:11.5px;font-weight:800;letter-spacing:.6px;
+  font-family:inherit;transition:.15s;text-transform:uppercase;
+  white-space:nowrap;
+}
+#hint .hint-done:active{background:rgba(255,255,255,.4)}
+
+#warnModal{
+  position:fixed;inset:0;z-index:2000;
+  display:grid;place-items:center;
+  padding:20px 20px calc(20px + var(--safe-b));
+  background:rgba(6,2,18,.72);
+  backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+#warnModal.show{opacity:1;pointer-events:auto}
+.modal-card{
+  width:100%;max-width:380px;
+  max-height:calc(100vh - 40px - var(--safe-b) - var(--safe-t));
+  overflow-y:auto;
+  background:linear-gradient(165deg,#2a1660,#150a2b);
+  border:1px solid rgba(139,92,246,.5);
+  border-radius:22px;padding:22px 20px 20px;
+  box-shadow:0 24px 70px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.05) inset;
+  transform:scale(.94);transition:transform .25s;
+}
+#warnModal.show .modal-card{transform:scale(1)}
+.modal-card h3{
+  font-size:16px;font-weight:800;color:#e9e3ff;margin-bottom:18px;
+  display:flex;align-items:center;gap:9px;
+}
+.modal-card h3::before{content:'⚠';font-size:18px}
+.modal-card label{
+  display:block;font-size:10.5px;font-weight:700;letter-spacing:.8px;
+  color:#9a8fc4;text-transform:uppercase;margin-bottom:6px;
+}
+.modal-card label .lbl-hint{
+  text-transform:none;font-weight:500;letter-spacing:0;
+  color:#9a8fc4;opacity:.75;font-size:10px;margin-left:4px;
+}
+.modal-card input[type="text"],
+.modal-card input[type="date"]{
+  width:100%;padding:11px 13px;margin-bottom:14px;
+  border-radius:11px;font-size:14px;
+  background:rgba(10,4,26,.7);
+  border:1.5px solid rgba(139,92,246,.3);
+  color:#eae6ff;outline:none;transition:.2s;
+  font-family:inherit;
+}
+.modal-card input[type="text"]::placeholder{color:#6b6192}
+.modal-card input[type="text"]:focus,
+.modal-card input[type="date"]:focus{
+  border-color:var(--purple);
+  box-shadow:0 0 0 3px rgba(139,92,246,.18);
+}
+.modal-card input[type="date"]::-webkit-calendar-picker-indicator{
+  filter:invert(.7) sepia(1) hue-rotate(220deg) saturate(3);
+  cursor:pointer;
+}
+
+.color-row{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.color-row input[type=color]{
+  width:46px;height:40px;padding:2px;
+  border:1.5px solid rgba(139,92,246,.3);
+  border-radius:11px;background:rgba(10,4,26,.7);
+  cursor:pointer;flex:0 0 auto;
+}
+.color-row input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.color-row input[type=color]::-webkit-color-swatch{border:none;border-radius:8px}
+.swatches{display:flex;gap:5px;flex-wrap:wrap}
+.swatches button{
+  width:26px;height:26px;border-radius:7px;cursor:pointer;
+  background:var(--c);border:2px solid transparent;transition:.15s;
+}
+.swatches button:active{transform:scale(1.12)}
+.swatches button.active{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+
+.icon-picker{
+  display:grid;grid-template-columns:repeat(3,1fr);
+  gap:8px;margin-bottom:16px;
+}
+.icon-picker button{
+  aspect-ratio:1/1;padding:8px;
+  background:rgba(10,4,26,.55);
+  border:1.5px solid rgba(139,92,246,.22);
+  border-radius:11px;cursor:pointer;
+  color:#94a3b8;
+  display:grid;place-items:center;
+  transition:.15s;position:relative;
+}
+.icon-picker button:hover{
+  border-color:rgba(139,92,246,.5);
+  color:#c4b5fd;
+}
+.icon-picker button:active{transform:scale(.93)}
+.icon-picker button.active{
+  border-color:var(--purple);
+  background:rgba(139,92,246,.18);
+  color:#c4b5fd;
+  box-shadow:0 0 0 2px rgba(139,92,246,.22), 0 0 16px rgba(139,92,246,.35);
+}
+.icon-picker button.active::after{
+  content:'✓';
+  position:absolute;top:3px;right:4px;
+  font-size:10px;font-weight:900;
+  color:#c4b5fd;line-height:1;
+  text-shadow:0 0 4px rgba(139,92,246,.9);
+}
+.icon-picker button:disabled{
+  opacity:.3;cursor:not-allowed;filter:grayscale(.6);
+}
+.icon-picker button svg{width:22px;height:22px;display:block}
+
+.modal-actions{display:flex;gap:10px;margin-top:6px}
+.modal-actions button{
+  flex:1;padding:13px;border-radius:12px;cursor:pointer;border:none;
+  font-size:12.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+  transition:transform .15s;
+}
+.modal-actions button:active{transform:scale(.97)}
+.modal-actions button:disabled{opacity:.6;cursor:not-allowed}
+#warnCancel{
+  background:rgba(139,92,246,.12);
+  border:1.5px solid rgba(139,92,246,.35) !important;
+  color:#c4b5fd;
+}
+#warnSave{
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  color:#fff;
+  box-shadow:0 8px 22px rgba(109,76,214,.55);
+}
+
+.warn-map-marker{background:none !important;border:none !important}
+.warn-map-ico{
+  width:100%;height:100%;
+  display:grid;place-items:center;
+  background:rgba(255,255,255,.95);
+  border-radius:50%;
+  color:#475569;
+  box-shadow:0 2px 10px rgba(0,0,0,.5), 0 0 0 2px rgba(255,255,255,.55), 0 0 0 3px rgba(71,85,105,.25);
+  transition:transform .15s;
+  cursor:pointer;
+}
+.warn-map-ico svg{width:20px;height:20px;display:block}
+.warn-map-ico:hover{transform:scale(1.1)}
+.warn-map-ico.multi{
+  border-radius:10px;
+  padding:2px;
+  display:flex;flex-direction:row;align-items:center;justify-content:center;
+  gap:1px;
+}
+.warn-map-ico.multi .mini-ico{
+  width:9px;height:9px;
+  display:grid;place-items:center;
+  flex:none;
+}
+.warn-map-ico.multi .mini-ico svg{width:100%;height:100%;display:block}
+
+.leaflet-popup-content-wrapper{
+  background:linear-gradient(160deg,#2a1660,#150a2b) !important;
+  border:1px solid rgba(139,92,246,.55) !important;
+  border-radius:14px !important;
+  color:#eae6ff !important;
+  box-shadow:0 14px 40px rgba(0,0,0,.65) !important;
+  padding:0 !important;
+}
+.leaflet-popup-tip{
+  background:#1f1040 !important;
+  border:1px solid rgba(139,92,246,.55) !important;
+}
+.leaflet-popup-content{
+  margin:0 !important;
+  padding:13px 15px 14px !important;
+  min-width:170px;
+}
+.warn-popup b{
+  display:block;
+  font-size:10.5px;font-weight:800;letter-spacing:1.6px;
+  color:#a78bfa;text-transform:uppercase;
+}
+.warn-popup .warn-type{
+  font-size:14.5px;font-weight:700;margin-top:3px;color:#fff;
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+}
+.warn-popup .warn-type .ico-row{
+  display:inline-flex;gap:3px;align-items:center;flex:none;
+}
+.warn-popup .warn-type .ico-inline{
+  width:18px;height:18px;flex:none;color:#c4b5fd;
+  display:grid;place-items:center;
+}
+.warn-popup .warn-type .ico-row.multi .ico-inline{width:15px;height:15px}
+.warn-popup .warn-type .ico-inline svg{width:100%;height:100%;display:block}
+.warn-popup .warn-dates{
+  font-size:11px;color:#9a8fc4;margin-top:8px;
+  padding-top:8px;border-top:1px solid rgba(139,92,246,.18);
+  letter-spacing:.2px;
+}
+.warn-popup .warn-del{
+  margin-top:10px;width:100%;
+  background:rgba(239,68,68,.14);
+  border:1px solid rgba(239,68,68,.4);
+  color:#fca5a5;
+  padding:6px 10px;border-radius:8px;
+  font-size:11px;font-weight:700;letter-spacing:.5px;
+  cursor:pointer;transition:.15s;font-family:inherit;
+}
+.warn-popup .warn-del:active{background:rgba(239,68,68,.28)}
+
+.leaflet-control-attribution{
+  background:rgba(13,7,32,.75) !important;color:#8b7fb8 !important;font-size:9.5px !important;
+}
+.leaflet-control-attribution a{color:#a78bfa !important}
+
+#login{
+  position:fixed;inset:0;z-index:3000;display:grid;place-items:center;
+  padding:22px;
+  background:radial-gradient(circle at 50% 25%,#2a1660 0%,#140a2e 45%,#08031a 100%);
+  transition:opacity .45s,visibility .45s;
+}
+#login.hide{opacity:0;visibility:hidden}
+.login-card{
+  width:100%;max-width:350px;padding:34px 26px 30px;border-radius:26px;
+  background:linear-gradient(165deg,rgba(139,92,246,.16),rgba(59,130,246,.07));
+  border:1px solid rgba(139,92,246,.38);
+  box-shadow:0 28px 70px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.05) inset;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  text-align:center;
+  animation:pop .5s cubic-bezier(.2,.9,.3,1.2);
+}
+@keyframes pop{from{opacity:0;transform:translateY(24px) scale(.95)}to{opacity:1;transform:none}}
+.login-card .mark{
+  width:64px;height:64px;margin:0 auto 18px;border-radius:20px;
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  display:grid;place-items:center;font-size:30px;
+  box-shadow:0 0 40px rgba(139,92,246,.75),0 0 0 1px rgba(255,255,255,.15) inset;
+}
+.login-card h1{
+  font-size:30px;font-weight:900;letter-spacing:7px;margin-bottom:8px;
+  background:linear-gradient(90deg,#c4b5fd,#93c5fd);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.login-card p{font-size:11.5px;color:#9a8fc4;letter-spacing:.9px;margin-bottom:24px;text-transform:uppercase}
+.login-card input{
+  width:100%;padding:15px 16px;border-radius:14px;font-size:15px;
+  background:rgba(10,4,26,.6);border:1.5px solid rgba(139,92,246,.35);
+  color:#eae6ff;outline:none;transition:.2s;text-align:center;letter-spacing:2px;
+  font-family:inherit;
+}
+.login-card input[type="email"]{letter-spacing:0;margin-bottom:10px}
+.login-card input::placeholder{color:#6b6192;letter-spacing:.4px}
+.login-card input:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(139,92,246,.18)}
+.login-card button{
+  width:100%;margin-top:14px;padding:15px;border:none;border-radius:14px;cursor:pointer;
+  font-size:14px;font-weight:800;letter-spacing:2px;color:#fff;text-transform:uppercase;
+  background:linear-gradient(135deg,var(--purple),var(--blue));
+  box-shadow:0 10px 28px rgba(109,76,214,.6);
+  transition:transform .15s,box-shadow .2s;font-family:inherit;
+}
+.login-card button:active{transform:scale(.97)}
+.login-card button:disabled{opacity:.6;cursor:not-allowed}
+#loginErr{height:16px;margin-top:11px;font-size:12px;color:#fca5a5;font-weight:600}
+.shake{animation:shk .38s}
+@keyframes shk{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+
+@media (min-width: 900px){
+  #panel{
+    width: 440px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%) translateY(calc(100% + 40px));
+    height: 74vh;
+    max-height: 700px;
+    min-height: 520px;
+  }
+  #panel.open{transform: translateX(-50%) translateY(0)}
+  .panel-scroll{padding: 20px 18px calc(108px + var(--safe-b))}
+  .cal-cell{font-size: 12.5px;border-radius: 11px}
+  .month-nav button{width: 34px;height: 34px;font-size: 17px}
+  #monthLabel{font-size: 14.5px}
+}
+
+@media (max-width: 380px){
+  .cal-cell{font-size: 12.5px;border-radius: 11px}
+  .weekdays span{font-size: 9.5px}
+  .cal-grid{gap: 5px}
+  .weekdays{gap: 5px}
+}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="vignette"></div>
+<div id="watermark"></div>
+
+<div id="brand">
+  <div class="mark">⚠</div>
+  <div>
+    <div class="name">WARNS</div>
+    <div class="sub">Метеопредупреждения</div>
+  </div>
+</div>
+
+<div id="hint"></div>
+
+<button id="menuBtn" aria-label="Меню">
+  <span class="bar"></span>
+  <span class="bar"></span>
+  <span class="bar"></span>
+</button>
+
+<div id="overlay"></div>
+
+<div id="panel">
+  <div class="panel-scroll">
+    <div class="month-nav">
+      <button id="prevM">‹</button>
+      <div id="monthLabel">—</div>
+      <button id="nextM">›</button>
+      <button id="todayBtn">Сегодня</button>
+    </div>
+
+    <div class="weekdays">
+      <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+    </div>
+
+    <div id="calGrid" class="cal-grid"></div>
+
+    <button id="archiveBtn">
+      <span class="ico">📦</span>
+      <span id="archiveLbl">Показать архив</span>
+    </button>
+
+    <div class="warn-panel">
+      <div class="warn-panel-head">
+        <span class="lbl">Предупреждения</span>
+        <span class="dt" id="selDateLabel">—</span>
+      </div>
+      <div id="warnListItems"></div>
+    </div>
+
+    <button id="addWarnBtn">
+      <span class="plus">+</span> Добавить предупреждение
+    </button>
+
+    <label class="multi-toggle" for="multiMode">
+      <input type="checkbox" id="multiMode">
+      <span class="switch"></span>
+      <span class="switch-label">Добавлять несколько подряд</span>
+    </label>
+  </div>
+</div>
+
+<div id="warnModal">
+  <div class="modal-card">
+    <h3>Новое предупреждение</h3>
+
+    <label for="warnType">Тип предупреждения</label>
+    <input type="text" id="warnType" maxlength="60" placeholder="Например: Порывы ветра">
+
+    <label>Значки <span class="lbl-hint" id="iconCountLbl">(1 / 3)</span></label>
+    <div class="icon-picker" id="warnIcons"></div>
+
+    <label>Цвет на карте</label>
+    <div class="color-row">
+      <input type="color" id="warnColor" value="#8b5cf6">
+      <div class="swatches" id="warnSwatches">
+        <button type="button" data-color="#8b5cf6" style="--c:#8b5cf6"></button>
+        <button type="button" data-color="#3b82f6" style="--c:#3b82f6"></button>
+        <button type="button" data-color="#06b6d4" style="--c:#06b6d4"></button>
+        <button type="button" data-color="#22c55e" style="--c:#22c55e"></button>
+        <button type="button" data-color="#f59e0b" style="--c:#f59e0b"></button>
+        <button type="button" data-color="#ef4444" style="--c:#ef4444"></button>
+        <button type="button" data-color="#a78bfa" style="--c:#a78bfa"></button>
+        <button type="button" data-color="#94a3b8" style="--c:#94a3b8"></button>
+      </div>
+    </div>
+
+    <label for="warnStart">Действует с</label>
+    <input type="date" id="warnStart">
+
+    <label for="warnEnd">Действует до</label>
+    <input type="date" id="warnEnd">
+
+    <div class="modal-actions">
+      <button id="warnCancel">Отмена</button>
+      <button id="warnSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div id="login">
+  <div class="login-card" id="loginCard">
+    <div class="mark">⚠</div>
+    <h1>WARNS</h1>
+    <p>Метеопредупреждения</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username">
+    <input id="pwd" type="password" placeholder="Пароль" autocomplete="current-password">
+    <button id="loginBtn">Войти</button>
+    <div id="loginErr"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* =====================================================
+   WARNS — логика + Supabase
+   ===================================================== */
+
+/* ---------- Supabase ---------- */
+const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_KEY = 'sb_publishable_JrR3Yub2W-MOuINv7R8KWg_6JIqtxoM';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const TABLE = 'risk_zones';
+const MAX_ICONS = 3;
+
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь',
+                'Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня',
+                    'июля','августа','сентября','октября','ноября','декабря'];
+
+const DRAFT_COLOR = '#8b5cf6';
+
+/* =====================================================
+   SVG-ИКОНКИ (9 типов)
+   ===================================================== */
+const ICONS = {
+  default: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/>
+    <line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>`,
+  storm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 16.9A5 5 0 0 0 18 7h-1.26a8 8 0 1 0-11.62 9"/>
+    <polyline points="13 11 9 17 15 17 11 23"/>
+  </svg>`,
+  snow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="2" y1="12" x2="22" y2="12"/>
+    <line x1="12" y1="2" x2="12" y2="22"/>
+    <path d="m20 16-4-4 4-4"/>
+    <path d="m4 8 4 4-4 4"/>
+    <path d="m16 4-4 4-4-4"/>
+    <path d="m8 20 4-4 4 4"/>
+  </svg>`,
+  wind: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>
+    <path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>
+    <path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+  </svg>`,
+  rain: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+    <path d="M16 14v6"/>
+    <path d="M8 14v6"/>
+    <path d="M12 16v6"/>
+  </svg>`,
+  ice: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>
+    <line x1="12" y1="9" x2="12" y2="14"/>
+  </svg>`,
+  fog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+    <path d="M16 17H7"/>
+    <path d="M17 21H9"/>
+  </svg>`,
+  hail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+    <circle cx="8" cy="19" r="1.4" fill="currentColor"/>
+    <circle cx="12" cy="21" r="1.4" fill="currentColor"/>
+    <circle cx="16" cy="19" r="1.4" fill="currentColor"/>
+  </svg>`,
+  heat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+    <circle cx="12" cy="12" r="4"/>
+  </svg>`
+};
+
+const ICON_LABELS = {
+  default: 'Общее', storm: 'Гроза', snow: 'Снег',
+  wind: 'Ветер', rain: 'Дождь', ice: 'Гололёд',
+  fog: 'Туман', hail: 'Град', heat: 'Жара'
+};
+
+const ICON_KEYWORDS = {
+  storm: ['гроза','гром','молния','шторм','грозов'],
+  snow:  ['снег','метель','пурга','вьюга','снегопад','снежн'],
+  wind:  ['ветер','порыв','шквал','ураган','ветр'],
+  rain:  ['дождь','осадки','ливень','дожд'],
+  ice:   ['гололёд','гололед','лёд','лед','изморозь','сосульк','обледен'],
+  fog:   ['туман','дымка','мгла'],
+  hail:  ['град','градин'],
+  heat:  ['жара','жару','жарко','зной','температур','пекло']
+};
+
+function detectIcon(typeName){
+  const lower = (typeName || '').toLowerCase();
+  for (const [key, words] of Object.entries(ICON_KEYWORDS)){
+    if (words.some(w => lower.includes(w))) return key;
+  }
+  return 'default';
+}
+
+/* ---------- Утилиты ---------- */
+function ymd(d){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function parseYmd(s){
+  const [y,m,d] = s.split('-').map(Number);
+  return new Date(y, m-1, d);
+}
+function formatDateRu(s){
+  if (!s) return '—';
+  const d = parseYmd(s);
+  return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
+}
+function escapeHtml(s){
+  return String(s ?? '').replace(/[&<>"']/g, c => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+  ));
+}
+function escapeAttr(s){
+  return String(s ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+function centroidOf(latlngs){
+  let lat = 0, lng = 0;
+  latlngs.forEach(p => { lat += p.lat; lng += p.lng; });
+  return L.latLng(lat / latlngs.length, lng / latlngs.length);
+}
+
+/* ---------- Состояние ---------- */
+const today = new Date();
+const state = {
+  viewY: today.getFullYear(),
+  viewM: today.getMonth(),
+  selected: ymd(today)
+};
+let archiveMode = false;
+let warnings = [];
+
+const draw = {
+  active: false,
+  vertices: [],
+  markers: [],
+  line: null,
+  preview: null
+};
+
+const selectedIcons = new Set(['default']);
+let iconManuallySet = false;
+let multiMode = false;
+let multiSessionCount = 0;
+
+const $ = id => document.getElementById(id);
+
+/* =====================================================
+   КАРТА
+   ===================================================== */
+const map = L.map('map', {
+  zoomControl: false,
+  minZoom: 2,
+  preferCanvas: true
+}).setView([57, 62], 4);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+/* =====================================================
+   РИСОВАНИЕ ТРАПЕЦИИ (4 точки)
+   ===================================================== */
+function startDrawing(){
+  if (draw.active) return;
+  if ($('warnModal').classList.contains('show')) return;
+
+  clearDrawingState();
+  draw.active = true;
+  draw.vertices = [];
+  map.getContainer().style.cursor = 'crosshair';
+  closePanel();
+  showHint('Кликните 4 точки на карте · Esc — отмена');
+}
+
+function addDrawPoint(latlng){
+  if (!draw.active) return;
+  if (draw.vertices.length >= 4) return;
+
+  draw.vertices.push(latlng);
+
+  const m = L.circleMarker(latlng, {
+    radius: 7,
+    color: DRAFT_COLOR,
+    weight: 2.5,
+    fillColor: DRAFT_COLOR,
+    fillOpacity: 0.9
+  }).addTo(map);
+  draw.markers.push(m);
+
+  updateDrawLine();
+
+  const n = draw.vertices.length;
+  if (n < 4){
+    showHint(`Точка ${n} из 4 · Esc — отмена`);
+  } else {
+    finishDrawing();
+  }
+}
+
+function updateDrawLine(){
+  if (draw.line){ map.removeLayer(draw.line); draw.line = null; }
+  if (draw.vertices.length > 1){
+    draw.line = L.polyline(draw.vertices, {
+      color: DRAFT_COLOR,
+      weight: 2.5,
+      dashArray: '6 5'
+    }).addTo(map);
+  }
+}
+
+function finishDrawing(){
+  draw.active = false;
+  map.getContainer().style.cursor = '';
+  hideHint();
+
+  draw.preview = L.polygon(draw.vertices, {
+    color: DRAFT_COLOR,
+    weight: 3,
+    fillColor: DRAFT_COLOR,
+    fillOpacity: 0.2,
+    dashArray: '8 6',
+    lineJoin: 'round'
+  }).addTo(map);
+
+  draw.markers.forEach(m => map.removeLayer(m));
+  draw.markers = [];
+  if (draw.line){ map.removeLayer(draw.line); draw.line = null; }
+
+  openWarnModal();
+}
+
+function cancelDrawing(){
+  draw.active = false;
+  map.getContainer().style.cursor = '';
+  hideHint();
+  clearDrawingState();
+  openPanel();
+}
+
+function clearDrawingState(){
+  draw.markers.forEach(m => map.removeLayer(m));
+  draw.markers = [];
+  if (draw.line){ map.removeLayer(draw.line); draw.line = null; }
+  if (draw.preview){ map.removeLayer(draw.preview); draw.preview = null; }
+  draw.vertices = [];
+}
+
+function removeLastDrawPoint(){
+  if (!draw.active || draw.vertices.length === 0) return;
+  draw.vertices.pop();
+  const m = draw.markers.pop();
+  if (m) map.removeLayer(m);
+  updateDrawLine();
+  const n = draw.vertices.length;
+  if (n > 0){
+    showHint(`Точка ${n} из 4 · Esc — отмена`);
+  } else {
+    showHint('Кликните 4 точки на карте · Esc — отмена');
+  }
+}
+
+map.on('click', e => {
+  if (draw.active) addDrawPoint(e.latlng);
+});
+
+/* =====================================================
+   MULTI-MODE
+   ===================================================== */
+function exitMultiDrawing(){
+  multiMode = false;
+  multiSessionCount = 0;
+  $('multiMode').checked = false;
+  cancelDrawing();
+}
+
+$('multiMode').addEventListener('change', e => {
+  multiMode = e.target.checked;
+  if (multiMode) multiSessionCount = 0;
+});
+
+$('hint').addEventListener('click', e => {
+  if (e.target.closest('.hint-done')) exitMultiDrawing();
+});
+
+/* =====================================================
+   ИКОНКИ (мультивыбор до 3)
+   ===================================================== */
+function renderIconPicker(){
+  $('warnIcons').innerHTML = Object.entries(ICONS).map(([key, svg]) =>
+    `<button type="button" data-icon="${key}" title="${ICON_LABELS[key]}">${svg}</button>`
+  ).join('');
+  syncIconPicker();
+}
+
+function syncIconPicker(){
+  const max = selectedIcons.size >= MAX_ICONS;
+  document.querySelectorAll('#warnIcons button').forEach(b => {
+    const active = selectedIcons.has(b.dataset.icon);
+    b.classList.toggle('active', active);
+    b.disabled = !active && max;
+  });
+  const lbl = $('iconCountLbl');
+  if (lbl){
+    lbl.textContent = `(${selectedIcons.size} / ${MAX_ICONS})`;
+    lbl.style.color = max ? '#a78bfa' : '';
+  }
+}
+
+function resetIcons(){
+  selectedIcons.clear();
+  selectedIcons.add('default');
+  syncIconPicker();
+}
+
+$('warnIcons').addEventListener('click', e => {
+  const btn = e.target.closest('[data-icon]');
+  if (!btn) return;
+  const key = btn.dataset.icon;
+  if (!ICONS[key]) return;
+
+  if (selectedIcons.has(key)){
+    selectedIcons.delete(key);
+    if (selectedIcons.size === 0) selectedIcons.add('default');
+  } else {
+    if (selectedIcons.size >= MAX_ICONS) return;
+    if (selectedIcons.size === 1 && selectedIcons.has('default')){
+      selectedIcons.delete('default');
+    }
+    selectedIcons.add(key);
+  }
+  iconManuallySet = true;
+  syncIconPicker();
+});
+
+$('warnType').addEventListener('input', e => {
+  if (iconManuallySet) return;
+  selectedIcons.clear();
+  selectedIcons.add(detectIcon(e.target.value));
+  syncIconPicker();
+});
+
+function iconsMarkerHtml(iconsArr){
+  const arr = (iconsArr && iconsArr.length) ? iconsArr : ['default'];
+  if (arr.length === 1){
+    return `<div class="warn-map-ico">${ICONS[arr[0]] || ICONS.default}</div>`;
+  }
+  return `<div class="warn-map-ico multi">${arr.slice(0,3).map(k =>
+    `<span class="mini-ico">${ICONS[k] || ICONS.default}</span>`
+  ).join('')}</div>`;
+}
+function iconsInlineRow(iconsArr){
+  const arr = (iconsArr && iconsArr.length) ? iconsArr : ['default'];
+  const cls = arr.length > 1 ? 'ico-row multi' : 'ico-row';
+  return `<span class="${cls}">${arr.map(k =>
+    `<span class="ico-inline">${ICONS[k] || ICONS.default}</span>`
+  ).join('')}</span>`;
+}
+function iconsListHtml(iconsArr){
+  const arr = (iconsArr && iconsArr.length) ? iconsArr : ['default'];
+  return arr.map(k => ICONS[k] || ICONS.default).join('');
+}
+
+/* =====================================================
+   МОДАЛКА
+   ===================================================== */
+function syncSwatches(color){
+  document.querySelectorAll('#warnSwatches button').forEach(b => {
+    b.classList.toggle('active', b.dataset.color.toLowerCase() === color.toLowerCase());
+  });
+}
+
+function openWarnModal(){
+  $('warnType').value = '';
+  $('warnColor').value = DRAFT_COLOR;
+  syncSwatches(DRAFT_COLOR);
+
+  iconManuallySet = false;
+  resetIcons();
+
+  const todayStr = ymd(new Date());
+  const def = state.selected >= todayStr ? state.selected : todayStr;
+  $('warnStart').value = def;
+  $('warnEnd').value = def;
+
+  $('warnModal').classList.add('show');
+  setTimeout(() => $('warnType').focus(), 250);
+}
+
+function cancelWarning(){
+  clearDrawingState();
+  $('warnModal').classList.remove('show');
+
+  if (multiMode) {
+    setTimeout(() => startDrawing(), 250);
+  } else {
+    openPanel();
+  }
+}
+
+/* =====================================================
+   СОХРАНЕНИЕ В SUPABASE
+   ===================================================== */
+async function saveWarning(){
+  const typeName = $('warnType').value.trim();
+  const start = $('warnStart').value;
+  const end = $('warnEnd').value;
+  const color = $('warnColor').value;
+
+  if (!typeName){ alert('Введите тип предупреждения'); return; }
+  if (!start || !end) { alert('Укажите даты начала и окончания'); return; }
+  if (end < start) { alert('Дата окончания не может быть раньше даты начала'); return; }
+  if (!draw.preview || draw.vertices.length !== 4) return;
+
+  const iconsArr = Array.from(selectedIcons);
+  if (iconsArr.length === 0) iconsArr.push('default');
+
+  /* координаты в формате JSON: [[lat, lng], ...] */
+  const coordinates = draw.vertices.map(v => [v.lat, v.lng]);
+
+  /* expires_at: конец дня окончания как ISO-строка */
+  const expires_at = new Date(end + 'T23:59:59Z').toISOString();
+
+  /* level: визуальный уровень риска (hex-цвет) */
+  const saveBtn = $('warnSave');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Сохранение…';
+
+  const { data, error } = await sb
+    .from(TABLE)
+    .insert({
+      title: typeName,
+      level: color,
+      coordinates: coordinates,
+      expires_at: expires_at
+    })
+    .select()
+    .single();
+
+  saveBtn.disabled = false;
+  saveBtn.textContent = 'Сохранить';
+
+  if (error){
+    console.error('Supabase insert error:', error);
+    alert('Не удалось сохранить: ' + error.message);
+    return;
+  }
+
+  /* создаём локальный объект с ID из БД */
+  const layer = draw.preview;
+  layer.setStyle({
+    color: color,
+    fillColor: color,
+    fillOpacity: 0.3,
+    weight: 2.5,
+    opacity: 0.95,
+    dashArray: null
+  });
+
+  const center = centroidOf(draw.vertices);
+  const marker = L.marker(center, {
+    icon: L.divIcon({
+      className: 'warn-map-marker',
+      html: iconsMarkerHtml(iconsArr),
+      iconSize: [36, 36],
+      iconAnchor: [18, 18]
+    }),
+    interactive: true,
+    keyboard: false,
+    zIndexOffset: 800
+  }).addTo(map);
+
+  marker.on('click', () => layer.openPopup());
+
+  const warning = {
+    id: data.id,
+    type: typeName,
+    color: color,
+    icons: iconsArr,
+    startDate: start,
+    endDate: end,
+    layer: layer,
+    marker: marker
+  };
+  bindWarningPopup(layer, warning);
+  warnings.push(warning);
+
+  draw.preview = null;
+  draw.vertices = [];
+  draw.markers = [];
+  draw.line = null;
+
+  $('warnModal').classList.remove('show');
+
+  state.selected = start;
+  const d = parseYmd(start);
+  state.viewY = d.getFullYear();
+  state.viewM = d.getMonth();
+  if (state.selected < ymd(new Date())) archiveMode = true;
+  updateArchiveBtn();
+
+  renderAll();
+
+  if (multiMode){
+    multiSessionCount++;
+    setTimeout(() => startDrawing(), 280);
+  } else {
+    openPanel();
+  }
+}
+
+function bindWarningPopup(layer, warning){
+  const sid = escapeAttr(warning.id);
+  layer.bindPopup(`
+    <div class="warn-popup">
+      <b>Warn:</b>
+      <div class="warn-type">
+        ${iconsInlineRow(warning.icons)}
+        ${escapeHtml(warning.type)}.
+      </div>
+      <div class="warn-dates">${formatDateRu(warning.startDate)} — ${formatDateRu(warning.endDate)}</div>
+      <button class="warn-del" onclick="deleteWarning('${sid}')">Удалить зону</button>
+    </div>
+  `, { closeButton: false, minWidth: 180 });
+}
+
+/* =====================================================
+   УДАЛЕНИЕ ИЗ SUPABASE
+   ===================================================== */
+window.deleteWarning = async function(id){
+  if (!confirm('Удалить это предупреждение?')) return;
+
+  const idx = warnings.findIndex(w => String(w.id) === String(id));
+  if (idx < 0) return;
+  const w = warnings[idx];
+
+  const { error } = await sb.from(TABLE).delete().eq('id', id);
+  if (error){
+    console.error('Supabase delete error:', error);
+    alert('Не удалось удалить: ' + error.message);
+    return;
+  }
+
+  map.removeLayer(w.layer);
+  if (w.marker) map.removeLayer(w.marker);
+  warnings.splice(idx, 1);
+  map.closePopup();
+  renderAll();
+};
+
+/* =====================================================
+   ЗАГРУЗКА ИЗ SUPABASE
+   ===================================================== */
+async function loadFromSupabase(){
+  const { data, error } = await sb.from(TABLE).select('*');
+  if (error){
+    console.error('Supabase select error:', error);
+    alert('Не удалось загрузить предупреждения: ' + error.message);
+    return;
+  }
+
+  /* очистка текущих слоёв */
+  warnings.forEach(w => {
+    map.removeLayer(w.layer);
+    if (w.marker) map.removeLayer(w.marker);
+  });
+  warnings = [];
+
+  data.forEach(row => {
+    /* координаты могут прийти массивом или строкой */
+    let coords = row.coordinates;
+    if (typeof coords === 'string'){
+      try { coords = JSON.parse(coords); } catch(e){ coords = []; }
+    }
+    if (!Array.isArray(coords) || coords.length < 3) return;
+
+    const latlngs = coords.map(c => {
+      if (Array.isArray(c)) return L.latLng(c[0], c[1]);
+      if (c && typeof c === 'object') return L.latLng(c.lat, c.lng);
+      return null;
+    }).filter(Boolean);
+    if (latlngs.length < 3) return;
+
+    const color = (typeof row.level === 'string' && row.level.startsWith('#'))
+      ? row.level
+      : DRAFT_COLOR;
+    const icons = [detectIcon(row.title)];
+    const endDate = row.expires_at ? String(row.expires_at).slice(0, 10) : '';
+    /* startDate в схеме нет — считаем, что предупреждение действует до expires_at */
+    const startDate = endDate || ymd(new Date());
+
+    const layer = L.polygon(latlngs, {
+      color: color, fillColor: color,
+      fillOpacity: 0.3, weight: 2.5, opacity: 0.95,
+      dashArray: null, lineJoin: 'round'
+    }).addTo(map);
+
+    const center = centroidOf(latlngs);
+    const marker = L.marker(center, {
+      icon: L.divIcon({
+        className: 'warn-map-marker',
+        html: iconsMarkerHtml(icons),
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+      }),
+      interactive: true,
+      keyboard: false,
+      zIndexOffset: 800
+    }).addTo(map);
+
+    const warning = {
+      id: row.id,
+      type: row.title || '—',
+      color: color,
+      icons: icons,
+      startDate: startDate,
+      endDate: endDate,
+      layer: layer,
+      marker: marker
+    };
+    marker.on('click', () => layer.openPopup());
+    bindWarningPopup(layer, warning);
+    warnings.push(warning);
+  });
+
+  renderAll();
+
+  if (warnings.length > 0){
+    const allBounds = L.latLngBounds(warnings.flatMap(w => w.layer.getBounds().getCorners()));
+    map.fitBounds(allBounds, { padding: [50, 50], maxZoom: 8 });
+  }
+}
+
+/* =====================================================
+   ДАННЫЕ
+   ===================================================== */
+function warningsForDate(dateStr){
+  return warnings.filter(w => w.startDate <= dateStr && w.endDate >= dateStr);
+}
+
+function updatePolygonsForDate(dateStr){
+  warnings.forEach(w => {
+    const active = w.startDate <= dateStr && w.endDate >= dateStr;
+    if (active){
+      w.layer.setStyle({
+        color: w.color, fillColor: w.color,
+        fillOpacity: 0.3, weight: 2.5, opacity: 0.95
+      });
+      if (w.marker) w.marker.setOpacity(1);
+    } else {
+      w.layer.setStyle({
+        color: '#64748b', fillColor: '#64748b',
+        fillOpacity: 0.06, weight: 1.5, opacity: 0.4
+      });
+      if (w.marker) w.marker.setOpacity(0.35);
+    }
+  });
+}
+
+/* =====================================================
+   КАЛЕНДАРЬ
+   ===================================================== */
+function renderCalendar(){
+  const { viewY: y, viewM: m } = state;
+  $('monthLabel').textContent = `${MONTHS[m]} ${y}`;
+
+  const first = new Date(y, m, 1);
+  const offset = (first.getDay() + 6) % 7;
+  const dim = new Date(y, m+1, 0).getDate();
+  const prevDim = new Date(y, m, 0).getDate();
+
+  const cells = [];
+  for (let i = offset - 1; i >= 0; i--){
+    const d = new Date(y, m-1, prevDim - i);
+    cells.push({ day: prevDim - i, date: ymd(d), out: true });
+  }
+  for (let d = 1; d <= dim; d++){
+    cells.push({ day: d, date: ymd(new Date(y, m, d)), out: false });
+  }
+  let nd = 1;
+  while (cells.length % 7 !== 0){
+    cells.push({ day: nd, date: ymd(new Date(y, m+1, nd)), out: true });
+    nd++;
+  }
+
+  const todayStr = ymd(new Date());
+
+  $('calGrid').innerHTML = cells.map(c => {
+    const isPast = c.date < todayStr;
+    const disabled = isPast && !archiveMode;
+    const hasWarn = warningsForDate(c.date).length > 0;
+
+    const cls = [
+      'cal-cell',
+      c.out ? 'out' : '',
+      isPast ? 'past' : '',
+      disabled ? 'disabled' : '',
+      c.date === state.selected ? 'sel' : '',
+      c.date === todayStr ? 'today' : '',
+      hasWarn ? 'has-warn' : ''
+    ].filter(Boolean).join(' ');
+
+    return `<div class="${cls}" data-date="${c.date}"><span class="num">${c.day}</span></div>`;
+  }).join('');
+}
+
+function renderWarningsList(){
+  $('selDateLabel').textContent = formatDateRu(state.selected);
+  const active = warningsForDate(state.selected);
+  const box = $('warnListItems');
+
+  if (active.length === 0){
+    box.innerHTML = '<div class="empty">Нет активных предупреждений</div>';
+    return;
+  }
+
+  box.innerHTML = active.map(w => {
+    const iconsArr = w.icons || ['default'];
+    const icoCls = iconsArr.length > 1 ? 'warn-ico multi' : 'warn-ico';
+    return `
+      <div class="warn-item" data-id="${escapeHtml(w.id)}">
+        <span class="${icoCls}">${iconsListHtml(iconsArr)}</span>
+        <div class="warn-info">
+          <b>${escapeHtml(w.type)}</b>
+          <small>до ${formatDateRu(w.endDate)}</small>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAll(){
+  renderCalendar();
+  renderWarningsList();
+  updatePolygonsForDate(state.selected);
+}
+
+/* =====================================================
+   ПАНЕЛЬ
+   ===================================================== */
+function openPanel(){
+  $('panel').classList.add('open');
+  $('overlay').classList.add('show');
+  $('menuBtn').classList.add('x');
+}
+function closePanel(){
+  $('panel').classList.remove('open');
+  $('overlay').classList.remove('show');
+  $('menuBtn').classList.remove('x');
+}
+
+$('menuBtn').addEventListener('click', () => {
+  $('panel').classList.contains('open') ? closePanel() : openPanel();
+});
+$('overlay').addEventListener('click', closePanel);
+
+/* =====================================================
+   HINT
+   ===================================================== */
+function showHint(text){
+  const el = $('hint');
+  const doneBtn = multiMode
+    ? `<button class="hint-done" type="button">Готово${multiSessionCount ? ' (' + multiSessionCount + ')' : ''}</button>`
+    : '';
+  el.innerHTML = `<span class="hint-text">${text}</span>${doneBtn}`;
+  el.classList.add('show');
+}
+function hideHint(){
+  $('hint').classList.remove('show');
+}
+
+/* =====================================================
+   НАВИГАЦИЯ
+   ===================================================== */
+$('prevM').addEventListener('click', () => {
+  state.viewM--;
+  if (state.viewM < 0){ state.viewM = 11; state.viewY--; }
+  renderCalendar();
+});
+$('nextM').addEventListener('click', () => {
+  state.viewM++;
+  if (state.viewM > 11){ state.viewM = 0; state.viewY++; }
+  renderCalendar();
+});
+$('todayBtn').addEventListener('click', () => {
+  const now = new Date();
+  state.viewY = now.getFullYear();
+  state.viewM = now.getMonth();
+  state.selected = ymd(now);
+  archiveMode = false;
+  updateArchiveBtn();
+  renderAll();
+});
+
+/* =====================================================
+   АРХИВ
+   ===================================================== */
+function updateArchiveBtn(){
+  $('archiveBtn').classList.toggle('active', archiveMode);
+  $('archiveLbl').textContent = archiveMode ? 'Архив включён' : 'Показать архив';
+}
+$('archiveBtn').addEventListener('click', () => {
+  archiveMode = !archiveMode;
+  updateArchiveBtn();
+  renderCalendar();
+});
+
+/* =====================================================
+   КЛИКИ
+   ===================================================== */
+$('calGrid').addEventListener('click', e => {
+  const cell = e.target.closest('.cal-cell');
+  if (!cell) return;
+  if (cell.classList.contains('disabled')) return;
+
+  state.selected = cell.dataset.date;
+  const d = parseYmd(state.selected);
+  state.viewY = d.getFullYear();
+  state.viewM = d.getMonth();
+  renderAll();
+});
+
+$('warnListItems').addEventListener('click', e => {
+  const item = e.target.closest('.warn-item');
+  if (!item) return;
+  const w = warnings.find(x => String(x.id) === String(item.dataset.id));
+  if (!w) return;
+  map.fitBounds(w.layer.getBounds(), { padding: [50, 50], maxZoom: 8 });
+  w.layer.openPopup();
+});
+
+/* =====================================================
+   ЦВЕТ В МОДАЛКЕ
+   ===================================================== */
+$('warnColor').addEventListener('input', e => {
+  const c = e.target.value;
+  if (draw.preview){
+    draw.preview.setStyle({ color: c, fillColor: c });
+  }
+  syncSwatches(c);
+});
+$('warnSwatches').addEventListener('click', e => {
+  const btn = e.target.closest('[data-color]');
+  if (!btn) return;
+  const c = btn.dataset.color;
+  $('warnColor').value = c;
+  if (draw.preview){
+    draw.preview.setStyle({ color: c, fillColor: c });
+  }
+  syncSwatches(c);
+});
+
+/* =====================================================
+   КНОПКИ МОДАЛКИ
+   ===================================================== */
+$('addWarnBtn').addEventListener('click', startDrawing);
+$('warnCancel').addEventListener('click', cancelWarning);
+$('warnSave').addEventListener('click', saveWarning);
+
+$('warnType').addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); saveWarning(); }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){
+    if ($('warnModal').classList.contains('show')){
+      cancelWarning();
+    } else if (draw.active){
+      if (multiMode){
+        exitMultiDrawing();
+      } else {
+        cancelDrawing();
+      }
+    } else if ($('panel').classList.contains('open')){
+      closePanel();
+    }
+    hideHint();
+  } else if ((e.key === 'Backspace' || e.key === 'Delete') && draw.active){
+    e.preventDefault();
+    removeLastDrawPoint();
+  }
+});
+
+/* =====================================================
+   ЛОГИН (Supabase Auth)
+   ===================================================== */
+async function tryLogin(){
+  const email = $('email').value.trim();
+  const password = $('pwd').value;
+
+  if (!email || !password){
+    $('loginErr').textContent = 'Введите email и пароль';
+    return;
+  }
+
+  const btn = $('loginBtn');
+  btn.disabled = true;
+  btn.textContent = 'Вход…';
+  $('loginErr').textContent = '';
+
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+
+  btn.disabled = false;
+  btn.textContent = 'Войти';
+
+  if (error){
+    $('loginErr').textContent = error.message;
+    const card = $('loginCard');
+    card.classList.remove('shake');
+    void card.offsetWidth;
+    card.classList.add('shake');
+    $('pwd').value = '';
+    $('pwd').focus();
+    return;
+  }
+
+  /* успешный вход */
+  $('login').classList.add('hide');
+  $('pwd').value = '';
+  setTimeout(() => map.invalidateSize(), 120);
+
+  await loadFromSupabase();
+  renderAll();
+}
+
+$('loginBtn').addEventListener('click', tryLogin);
+$('pwd').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
+$('email').addEventListener('keydown', e => { if (e.key === 'Enter') $('pwd').focus(); });
+
+/* Следим за состоянием сессии: если вышли — показываем логин */
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT' || !session){
+    $('login').classList.remove('hide');
+    /* очищаем карту */
+    warnings.forEach(w => {
+      map.removeLayer(w.layer);
+      if (w.marker) map.removeLayer(w.marker);
+    });
+    warnings = [];
+    renderAll();
+  }
+});
+
+/* =====================================================
+   СТАРТ
+   ===================================================== */
+renderIconPicker();
+updateArchiveBtn();
+renderAll();
+
+(async function init(){
+  const { data: { session } } = await sb.auth.getSession();
+  if (session){
+    $('login').classList.add('hide');
+    await loadFromSupabase();
+  } else {
+    setTimeout(() => $('email').focus(), 350);
+  }
+  setTimeout(() => map.invalidateSize(), 200);
+})();
+</script>
+</body>
+</html>
